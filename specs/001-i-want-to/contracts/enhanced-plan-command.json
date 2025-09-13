@@ -1,0 +1,230 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Enhanced Plan Command API",
+    "version": "2.0.0",
+    "description": "Contract specification for the enhanced /plan command that incorporates test artifacts into implementation planning"
+  },
+  "paths": {
+    "/commands/plan": {
+      "post": {
+        "summary": "Generate implementation plan with test integration",
+        "description": "Creates implementation plan that references and incorporates generated test artifacts from the /tests phase",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanGenerationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Implementation plan generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanGenerationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing specification or invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Test artifacts missing - /tests command must be run first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Plan generation failed due to system error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "PlanGenerationRequest": {
+        "type": "object",
+        "required": ["spec_file_path", "test_artifacts_path"],
+        "properties": {
+          "spec_file_path": {
+            "type": "string",
+            "description": "Absolute path to the feature specification file",
+            "pattern": "^/.*\\.md$",
+            "example": "/Users/user/Code/project/specs/001-feature/spec.md"
+          },
+          "test_artifacts_path": {
+            "type": "string",
+            "description": "Directory containing generated test artifacts",
+            "pattern": "^/.*",
+            "example": "/Users/user/Code/project/specs/001-feature"
+          },
+          "implementation_context": {
+            "type": "string",
+            "description": "Additional implementation context from user",
+            "example": "Focus on backward compatibility with existing CLI commands"
+          },
+          "validate_tests": {
+            "type": "boolean",
+            "description": "Whether to validate test artifacts before planning",
+            "default": true
+          }
+        }
+      },
+      "PlanGenerationResponse": {
+        "type": "object",
+        "required": ["success", "plan_file_path", "test_integration"],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether plan generation completed successfully",
+            "example": true
+          },
+          "plan_file_path": {
+            "type": "string",
+            "description": "Absolute path to generated plan.md file",
+            "example": "/Users/user/Code/project/specs/001-feature/plan.md"
+          },
+          "test_integration": {
+            "type": "object",
+            "description": "Details of how tests are integrated into the plan",
+            "properties": {
+              "referenced_tests": {
+                "type": "array",
+                "description": "Test files referenced in the implementation plan",
+                "items": {
+                  "type": "string"
+                },
+                "example": [
+                  "tests/contract/test_tests_command.py",
+                  "tests/integration/test_workflow.py"
+                ]
+              },
+              "test_phases": {
+                "type": "array",
+                "description": "Implementation phases with associated tests",
+                "items": {
+                  "$ref": "#/components/schemas/TestPhase"
+                }
+              },
+              "coverage_mapping": {
+                "type": "object",
+                "description": "Mapping of implementation components to test coverage",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "example": {
+                  "test-generator": ["tests/unit/test_test_generator.py"],
+                  "workflow-validator": ["tests/unit/test_workflow_validator.py"]
+                }
+              }
+            }
+          },
+          "generated_artifacts": {
+            "type": "array",
+            "description": "Additional artifacts generated during planning",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "research.md",
+              "data-model.md",
+              "quickstart.md"
+            ]
+          }
+        }
+      },
+      "TestPhase": {
+        "type": "object",
+        "required": ["phase_name", "associated_tests"],
+        "properties": {
+          "phase_name": {
+            "type": "string",
+            "description": "Name of the implementation phase",
+            "example": "Phase 1: Core Infrastructure"
+          },
+          "associated_tests": {
+            "type": "array",
+            "description": "Tests that must pass for this phase",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "tests/unit/test_json_parser.py",
+              "tests/unit/test_template_processor.py"
+            ]
+          },
+          "test_requirements": {
+            "type": "string",
+            "description": "Test-driven requirements for this phase",
+            "example": "All unit tests for core utilities must pass before proceeding to integration"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type identifier",
+            "example": "TEST_ARTIFACTS_MISSING"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error description",
+            "example": "Test artifacts not found. Run /tests command first."
+          },
+          "details": {
+            "type": "object",
+            "description": "Additional error context",
+            "properties": {
+              "missing_files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": ["tests.md", "tests/contract/"]
+              },
+              "required_command": {
+                "type": "string",
+                "example": "/tests"
+              },
+              "workflow_state": {
+                "type": "string",
+                "example": "specify_complete"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

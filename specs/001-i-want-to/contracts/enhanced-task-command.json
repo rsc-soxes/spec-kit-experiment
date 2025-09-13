@@ -1,0 +1,280 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Enhanced Task Command API",
+    "version": "2.0.0",
+    "description": "Contract specification for the enhanced /task command that attaches test requirements to implementation tasks"
+  },
+  "paths": {
+    "/commands/task": {
+      "post": {
+        "summary": "Generate implementation tasks with test attachments",
+        "description": "Creates implementation tasks that include specific test requirements and validation criteria from test artifacts and implementation plan",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskGenerationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Implementation tasks generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskGenerationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or missing context",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Plan artifacts missing - /plan command must be run first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Task generation failed due to system error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TaskGenerationRequest": {
+        "type": "object",
+        "required": ["plan_file_path", "test_artifacts_path"],
+        "properties": {
+          "plan_file_path": {
+            "type": "string",
+            "description": "Absolute path to the implementation plan file",
+            "pattern": "^/.*\\.md$",
+            "example": "/Users/user/Code/project/specs/001-feature/plan.md"
+          },
+          "test_artifacts_path": {
+            "type": "string",
+            "description": "Directory containing generated test artifacts",
+            "pattern": "^/.*",
+            "example": "/Users/user/Code/project/specs/001-feature"
+          },
+          "task_context": {
+            "type": "string",
+            "description": "Additional context for task generation",
+            "example": "Prioritize parallel execution where possible"
+          },
+          "include_test_validation": {
+            "type": "boolean",
+            "description": "Whether to include test validation criteria in tasks",
+            "default": true
+          }
+        }
+      },
+      "TaskGenerationResponse": {
+        "type": "object",
+        "required": ["success", "tasks_file_path", "task_summary"],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether task generation completed successfully",
+            "example": true
+          },
+          "tasks_file_path": {
+            "type": "string",
+            "description": "Absolute path to generated tasks.md file",
+            "example": "/Users/user/Code/project/specs/001-feature/tasks.md"
+          },
+          "task_summary": {
+            "type": "object",
+            "description": "Summary of generated tasks",
+            "properties": {
+              "total_tasks": {
+                "type": "integer",
+                "example": 18
+              },
+              "parallel_tasks": {
+                "type": "integer",
+                "description": "Number of tasks that can be executed in parallel",
+                "example": 12
+              },
+              "test_dependent_tasks": {
+                "type": "integer",
+                "description": "Number of tasks with test requirements",
+                "example": 15
+              }
+            }
+          },
+          "task_test_mappings": {
+            "type": "array",
+            "description": "Mapping of tasks to their test requirements",
+            "items": {
+              "$ref": "#/components/schemas/TaskTestMapping"
+            }
+          },
+          "execution_order": {
+            "type": "array",
+            "description": "Recommended task execution order with dependencies",
+            "items": {
+              "$ref": "#/components/schemas/TaskPhase"
+            }
+          }
+        }
+      },
+      "TaskTestMapping": {
+        "type": "object",
+        "required": ["task_id", "test_file_paths", "validation_criteria"],
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Unique task identifier",
+            "pattern": "^T\\d{3}$",
+            "example": "T001"
+          },
+          "task_description": {
+            "type": "string",
+            "description": "Human-readable task description",
+            "example": "Implement JSON parsing utility with error handling"
+          },
+          "test_file_paths": {
+            "type": "array",
+            "description": "Test files associated with this task",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "tests/unit/test_json_parser.py",
+              "tests/contract/test_commands_tests.py"
+            ]
+          },
+          "validation_criteria": {
+            "type": "array",
+            "description": "Specific test assertions that must pass",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "All JSON parsing unit tests pass",
+              "Error handling contract tests validate gracefully"
+            ]
+          },
+          "prerequisite_tests": {
+            "type": "array",
+            "description": "Tests that must pass before starting this task",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "tests/unit/test_file_validator.py"
+            ]
+          },
+          "blocking_tests": {
+            "type": "array",
+            "description": "Tests that must fail initially (TDD requirement)",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "tests/unit/test_json_parser.py::test_parse_valid_json"
+            ]
+          },
+          "parallel_compatible": {
+            "type": "boolean",
+            "description": "Whether this task can be executed in parallel",
+            "example": true
+          }
+        }
+      },
+      "TaskPhase": {
+        "type": "object",
+        "required": ["phase_name", "task_ids"],
+        "properties": {
+          "phase_name": {
+            "type": "string",
+            "description": "Name of the task execution phase",
+            "example": "Phase 1: Core Infrastructure [P]"
+          },
+          "task_ids": {
+            "type": "array",
+            "description": "Tasks to be executed in this phase",
+            "items": {
+              "type": "string"
+            },
+            "example": ["T001", "T002", "T003"]
+          },
+          "parallel_execution": {
+            "type": "boolean",
+            "description": "Whether tasks in this phase can run in parallel",
+            "example": true
+          },
+          "completion_criteria": {
+            "type": "string",
+            "description": "Criteria for phase completion",
+            "example": "All unit tests pass for core utilities"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type identifier",
+            "example": "PLAN_ARTIFACTS_MISSING"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error description",
+            "example": "Implementation plan not found. Run /plan command first."
+          },
+          "details": {
+            "type": "object",
+            "description": "Additional error context",
+            "properties": {
+              "missing_files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": ["plan.md", "data-model.md"]
+              },
+              "required_command": {
+                "type": "string",
+                "example": "/plan"
+              },
+              "workflow_state": {
+                "type": "string",
+                "example": "tests_complete"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

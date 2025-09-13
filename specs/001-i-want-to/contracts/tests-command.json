@@ -1,0 +1,232 @@
+{
+  "openapi": "3.0.0",
+  "info": {
+    "title": "Specify Tests Command API",
+    "version": "1.0.0",
+    "description": "Contract specification for the new /tests command that generates test artifacts from feature specifications"
+  },
+  "paths": {
+    "/commands/tests": {
+      "post": {
+        "summary": "Generate test artifacts from specification",
+        "description": "Creates comprehensive test artifacts (unit, integration, contract tests) from a feature specification",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestGenerationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Test artifacts generated successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestGenerationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid specification or missing requirements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Specification too vague to generate meaningful tests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Test generation failed due to system error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TestGenerationRequest": {
+        "type": "object",
+        "required": ["spec_file_path", "output_directory"],
+        "properties": {
+          "spec_file_path": {
+            "type": "string",
+            "description": "Absolute path to the feature specification file",
+            "pattern": "^/.*\\.md$",
+            "example": "/Users/user/Code/project/specs/001-feature/spec.md"
+          },
+          "output_directory": {
+            "type": "string",
+            "description": "Directory where test artifacts will be generated",
+            "pattern": "^/.*",
+            "example": "/Users/user/Code/project/specs/001-feature"
+          },
+          "test_types": {
+            "type": "array",
+            "description": "Types of tests to generate (defaults to all)",
+            "items": {
+              "type": "string",
+              "enum": ["contract", "integration", "unit"]
+            },
+            "default": ["contract", "integration", "unit"]
+          },
+          "format": {
+            "type": "string",
+            "description": "Output format for generated tests",
+            "enum": ["json", "markdown", "both"],
+            "default": "both"
+          }
+        }
+      },
+      "TestGenerationResponse": {
+        "type": "object",
+        "required": ["success", "generated_artifacts"],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "description": "Whether test generation completed successfully",
+            "example": true
+          },
+          "generated_artifacts": {
+            "type": "array",
+            "description": "List of generated test artifacts",
+            "items": {
+              "$ref": "#/components/schemas/TestArtifact"
+            }
+          },
+          "summary": {
+            "type": "object",
+            "description": "Summary of generated test coverage",
+            "properties": {
+              "total_scenarios": {
+                "type": "integer",
+                "example": 24
+              },
+              "contract_tests": {
+                "type": "integer",
+                "example": 8
+              },
+              "integration_tests": {
+                "type": "integer",
+                "example": 6
+              },
+              "unit_tests": {
+                "type": "integer",
+                "example": 10
+              }
+            }
+          },
+          "traceability": {
+            "type": "object",
+            "description": "Mapping of functional requirements to generated tests",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "example": {
+              "FR-001": ["tests/contract/test_tests_command.py"],
+              "FR-002": ["tests/unit/test_test_generator.py"]
+            }
+          }
+        }
+      },
+      "TestArtifact": {
+        "type": "object",
+        "required": ["artifact_type", "file_path", "scenario_count"],
+        "properties": {
+          "artifact_type": {
+            "type": "string",
+            "enum": ["contract", "integration", "unit"],
+            "description": "Type of test artifact generated"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "Absolute path to generated test file",
+            "example": "/Users/user/Code/project/tests/contract/test_tests_command.py"
+          },
+          "scenario_count": {
+            "type": "integer",
+            "description": "Number of test scenarios in this artifact",
+            "minimum": 1,
+            "example": 4
+          },
+          "source_requirements": {
+            "type": "array",
+            "description": "Functional requirements that generated this test",
+            "items": {
+              "type": "string",
+              "pattern": "^FR-\\d{3}$"
+            },
+            "example": ["FR-001", "FR-002"]
+          },
+          "validation_status": {
+            "type": "string",
+            "enum": ["pending", "failing", "passing"],
+            "description": "Current test execution status",
+            "default": "pending"
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "required": ["error", "message"],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "Error type identifier",
+            "example": "SPECIFICATION_TOO_VAGUE"
+          },
+          "message": {
+            "type": "string",
+            "description": "Human-readable error description",
+            "example": "Cannot generate meaningful test cases from vague requirements"
+          },
+          "details": {
+            "type": "object",
+            "description": "Additional error context",
+            "properties": {
+              "missing_requirements": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": ["Clear user scenarios", "Testable acceptance criteria"]
+              },
+              "suggested_actions": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "example": ["Add specific user workflows", "Define measurable outcomes"]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
