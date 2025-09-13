@@ -116,15 +116,108 @@ parse_args() {
 # Extract functional requirements from specification
 extract_functional_requirements() {
     local spec_file="$1"
+    local output_json=false
 
-    # Extract FR-XXX requirements using grep
-    grep -E "FR-[0-9]{3}" "$spec_file" | sed 's/^[[:space:]]*//' || {
+    # Check for --json flag
+    if [[ "${2:-}" == "--json" ]]; then
+        output_json=true
+    fi
+
+    if [[ ! -f "$spec_file" ]]; then
+        echo "Error: Specification file not found: $spec_file" >&2
+        return 1
+    fi
+
+    # Extract FR-XXX requirements
+    local requirements=()
+    while IFS= read -r line; do
+        if [[ "$line" =~ FR-([0-9]{3}):(.*) ]]; then
+            local req_id="FR-${BASH_REMATCH[1]}"
+            local req_desc="${BASH_REMATCH[2]}"
+            req_desc=$(echo "$req_desc" | sed 's/^[[:space:]]*//' | sed 's/[[:space:]]*$//')
+
+            if $output_json; then
+                requirements+=("{\"id\": \"$req_id\", \"description\": \"$req_desc\"}")
+            else
+                requirements+=("$req_id: $req_desc")
+            fi
+        fi
+    done < "$spec_file"
+
+    if [[ ${#requirements[@]} -eq 0 ]]; then
         echo "Warning: No functional requirements found in specification" >&2
         return 1
-    }
+    fi
+
+    if $output_json; then
+        echo "[$(IFS=','; echo "${requirements[*]}")]"
+    else
+        printf '%s\n' "${requirements[@]}"
+    fi
 }
 
-# Extract user scenarios for integration tests
+# Parse acceptance scenarios into JSON format
+parse_acceptance_scenarios() {
+    local spec_file="$1"
+    local output_json=false
+
+    # Check for --json flag
+    if [[ "${2:-}" == "--json" ]]; then
+        output_json=true
+    fi
+
+    if [[ ! -f "$spec_file" ]]; then
+        echo "Error: Specification file not found: $spec_file" >&2
+        return 1
+    fi
+
+    # Extract scenarios and parse Given-When-Then
+    local scenarios=()
+    local in_scenarios=false
+
+    while IFS= read -r line; do
+        if [[ "$line" =~ "### Acceptance Scenarios" ]] || [[ "$line" =~ "#### Acceptance Scenarios" ]]; then
+            in_scenarios=true
+            continue
+        elif [[ "$line" =~ ^###.*$ ]] && $in_scenarios; then
+            break
+        elif $in_scenarios && [[ "$line" =~ [0-9]+\.\.*\*\*Given\*\*.*(.*)\*\*When\*\*.*(.*)\*\*Then\*\*.*(.*)$ ]]; then
+            # Parse Given-When-Then from line
+            local scenario_text="$line"
+            local given="" when="" then=""
+
+            if [[ "$scenario_text" =~ \*\*Given\*\*[[:space:]]*([^*]+)\*\*When\*\*[[:space:]]*([^*]+)\*\*Then\*\*[[:space:]]*(.+)$ ]]; then
+                given="${BASH_REMATCH[1]}"
+                when="${BASH_REMATCH[2]}"
+                then="${BASH_REMATCH[3]}"
+
+                # Clean up whitespace
+                given=$(echo "$given" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                when=$(echo "$when" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+                then=$(echo "$then" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+
+                if $output_json; then
+                    scenarios+=("{\"given\": \"$given\", \"when\": \"$when\", \"then\": \"$then\"}")
+                else
+                    scenarios+=("Given: $given | When: $when | Then: $then")
+                fi
+            fi
+        fi
+    done < "$spec_file"
+
+    if [[ ${#scenarios[@]} -eq 0 ]]; then
+        echo "Warning: No acceptance scenarios found in specification" >&2
+        return 1
+    fi
+
+    if $output_json; then
+        echo "[$(IFS=','; echo "${scenarios[*]}")]"
+    else
+        printf '%s\n' "${scenarios[@]}"
+    fi
+}
+
+# Extract user scenarios for integration tests (backward compatibility)
 extract_user_scenarios() {
     local spec_file="$1"
 
@@ -421,27 +514,38 @@ generate_tests() {
     # Generate summary
     generate_test_summary "$spec_file" "$output_dir" "${TEST_TYPES[@]}"
 
+    # Count test files by type
+    local contract_tests integration_tests unit_tests total_tests
+    contract_tests=$(find "$output_dir/tests/contract" -name "*.py" 2>/dev/null | wc -l | tr -d ' ')
+    integration_tests=$(find "$output_dir/tests/integration" -name "*.py" 2>/dev/null | wc -l | tr -d ' ')
+    unit_tests=$(find "$output_dir/tests/unit" -name "*.py" 2>/dev/null | wc -l | tr -d ' ')
+    total_tests=$((contract_tests + integration_tests + unit_tests))
+
     # Output results
     if $JSON_MODE; then
         cat << EOF
 {
-    "success": true,
+    "tests_generated": true,
+    "contract_tests": $contract_tests,
+    "integration_tests": $integration_tests,
+    "unit_tests": $unit_tests,
+    "total_tests": $total_tests,
     "generated_artifacts": [
         {
             "artifact_type": "test_summary",
             "file_path": "$output_dir/tests.md",
-            "scenario_count": $(find "$output_dir/tests" -name "*.py" | wc -l | tr -d ' ')
+            "scenario_count": $total_tests
         }
     ],
     "summary": {
-        "total_scenarios": $(find "$output_dir/tests" -name "*.py" | wc -l | tr -d ' '),
+        "total_scenarios": $total_tests,
         "test_types": $(printf '%s\n' "${TEST_TYPES[@]}" | jq -R . | jq -s .)
     }
 }
 EOF
     else
         echo "✅ Test generation completed successfully"
-        echo "📁 Test files: $(find "$output_dir/tests" -name "*.py" | wc -l | tr -d ' ') generated"
+        echo "📁 Test files: $total_tests generated"
         echo "📋 Summary: $output_dir/tests.md"
         echo ""
         echo "⚠️  IMPORTANT: All tests must FAIL before implementation begins (TDD requirement)"

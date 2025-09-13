@@ -152,6 +152,48 @@ load_variables_file() {
     done < "$vars_file"
 }
 
+# Extract template variables from a template file
+extract_template_variables() {
+    local template_file="$1"
+
+    if [[ ! -f "$template_file" ]]; then
+        echo "Error: Template file not found: $template_file" >&2
+        return 1
+    fi
+
+    # Extract variables using different patterns
+    local variables=()
+
+    # Extract {{VAR}} patterns
+    while IFS= read -r line; do
+        while [[ $line =~ \{\{([A-Za-z_][A-Za-z0-9_]*)\}\} ]]; do
+            variables+=("${BASH_REMATCH[1]}")
+            line=${line/${BASH_REMATCH[0]}/}
+        done
+    done < "$template_file"
+
+    # Extract %VAR% patterns
+    while IFS= read -r line; do
+        while [[ $line =~ %([A-Za-z_][A-Za-z0-9_]*)% ]]; do
+            variables+=("${BASH_REMATCH[1]}")
+            line=${line/${BASH_REMATCH[0]}/}
+        done
+    done < "$template_file"
+
+    # Extract ${VAR} patterns
+    while IFS= read -r line; do
+        while [[ $line =~ \$\{([A-Za-z_][A-Za-z0-9_]*)\} ]]; do
+            variables+=("${BASH_REMATCH[1]}")
+            line=${line/${BASH_REMATCH[0]}/}
+        done
+    done < "$template_file"
+
+    # Remove duplicates and sort
+    if [[ ${#variables[@]} -gt 0 ]]; then
+        printf '%s\n' "${variables[@]}" | sort -u
+    fi
+}
+
 # Validate template structure and syntax
 validate_template() {
     local template_file="$1"
@@ -165,6 +207,12 @@ validate_template() {
     code_blocks=$(grep -c '^```' "$template_file" || echo "0")
     if ((code_blocks % 2 != 0)); then
         echo "Error: Unclosed code block detected in template" >&2
+        ((errors++))
+    fi
+
+    # Check for unclosed variable patterns
+    if grep -q '{{[^}]*$' "$template_file" || grep -q '^[^{]*}}' "$template_file"; then
+        echo "Error: Unclosed {{}} variable pattern detected" >&2
         ((errors++))
     fi
 

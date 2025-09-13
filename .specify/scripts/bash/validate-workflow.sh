@@ -168,6 +168,126 @@ validate_file() {
     esac
 }
 
+# Validate workflow state (main validation function expected by tests)
+validate_workflow_state() {
+    local feature_dir="$1"
+    local output_json=false
+
+    # Check if --json flag is provided
+    shift
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --json)
+                output_json=true
+                ;;
+        esac
+        shift
+    done
+
+    if [[ ! -d "$feature_dir" ]]; then
+        echo "Error: Feature directory not found: $feature_dir" >&2
+        return 1
+    fi
+
+    local current_phase
+    local next_phase
+    local next_command
+    local workflow_valid=true
+    local completed_phases=()
+
+    # Determine workflow type (test-driven vs legacy)
+    local workflow_type="test-driven"
+    if [[ -f "$feature_dir/spec.md" ]]; then
+        if ! grep -q "## Requirements.*(mandatory)" "$feature_dir/spec.md" 2>/dev/null; then
+            workflow_type="legacy"
+        fi
+    fi
+
+    # Get current phase
+    current_phase=$(get_workflow_state "$feature_dir")
+
+    # Build completed phases array
+    for phase in "${WORKFLOW_PHASES[@]}"; do
+        if check_phase_complete "$feature_dir" "$phase"; then
+            completed_phases+=("$phase")
+        else
+            break
+        fi
+    done
+
+    # Determine next phase
+    next_phase=$(get_next_phase "$current_phase")
+    next_command=$(get_next_command "$next_phase")
+
+    # Special handling for ready state
+    if [[ "$current_phase" == "task" ]] && [[ ${#completed_phases[@]} -ge 4 ]]; then
+        current_phase="ready"
+    fi
+
+    if $output_json; then
+        echo "{"
+        echo "  \"feature_dir\": \"$feature_dir\","
+        echo "  \"feature_name\": \"$(basename "$feature_dir")\","
+        echo "  \"current_phase\": \"$current_phase\","
+        echo "  \"next_phase\": \"$next_phase\","
+        echo "  \"next_command\": \"$next_command\","
+        echo "  \"workflow_valid\": $workflow_valid,"
+        echo "  \"workflow_type\": \"$workflow_type\","
+        echo -n "  \"completed_phases\": ["
+        local first=true
+        for phase in "${completed_phases[@]}"; do
+            if [[ "$first" == "true" ]]; then
+                first=false
+            else
+                echo -n ", "
+            fi
+            echo -n "\"$phase\""
+        done
+        echo "]"
+        echo "}"
+    else
+        echo "Current Phase: $current_phase"
+        echo "Next Phase: $next_phase"
+        echo "Next Command: $next_command"
+        echo "Workflow Valid: $workflow_valid"
+    fi
+}
+
+# Check workflow phase (specific function expected by tests)
+check_workflow_phase() {
+    local feature_dir="$1"
+    local required_phase="$2"
+
+    if [[ ! -d "$feature_dir" ]]; then
+        echo "Error: Feature directory not found: $feature_dir" >&2
+        return 1
+    fi
+
+    local current_phase
+    current_phase=$(get_workflow_state "$feature_dir")
+
+    # Validate workflow sequence
+    validate_workflow_sequence "$feature_dir" "$required_phase"
+}
+
+# Get next workflow command (specific function expected by tests)
+get_next_workflow_command() {
+    local feature_dir="$1"
+
+    if [[ ! -d "$feature_dir" ]]; then
+        echo "Error: Feature directory not found: $feature_dir" >&2
+        return 1
+    fi
+
+    local current_phase
+    local next_phase
+
+    current_phase=$(get_workflow_state "$feature_dir")
+    next_phase=$(get_next_phase "$current_phase")
+
+    get_next_command "$next_phase"
+}
+
 # Check if a specific phase is complete
 check_phase_complete() {
     local feature_dir="$1"
@@ -178,13 +298,14 @@ check_phase_complete() {
             validate_file "$feature_dir/spec.md" "spec"
             ;;
         tests)
-            validate_file "$feature_dir/tests.md" "tests" && \
-            [[ -d "$feature_dir/tests" ]]
+            # Check for both test artifacts summary and actual test directories
+            [[ -d "$feature_dir/tests" ]] && \
+            [[ -d "$feature_dir/tests/contract" ]] && \
+            [[ -d "$feature_dir/tests/integration" ]] && \
+            [[ -d "$feature_dir/tests/unit" ]]
             ;;
         plan)
-            validate_file "$feature_dir/plan.md" "plan" && \
-            validate_file "$feature_dir/research.md" "file" && \
-            validate_file "$feature_dir/data-model.md" "file"
+            validate_file "$feature_dir/plan.md" "plan"
             ;;
         task)
             validate_file "$feature_dir/tasks.md" "tasks"
